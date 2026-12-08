@@ -46,7 +46,7 @@ describe('Public API wrappers', () => {
     expect(diag?.queue.totalBuffered).toBe(0);
   });
 
-  it('denyConsent() drops new analytics events but allows identify (essential)', async () => {
+  it('denyConsent() drops new analytics events and identify, but allows essential events', async () => {
     init({
       trackLocalhost: true,
       consent: { initialStatus: 'denied', disablePersistence: true, allowEssentialOnDenied: true },
@@ -56,13 +56,14 @@ describe('Public API wrappers', () => {
     track('blocked');
     pageview();
     identify('user-1');
+    track('essential_evt', {}, 'essential');
 
-    // identify buffered as provider not ready
+    // essential event buffered as provider not ready
     expect(getDiagnostics()?.queue.totalBuffered).toBe(1);
     
     await waitForReady();
 
-    // queue remains empty (non-essential dropped), identify executed when provider ready
+    // queue remains empty (non-essential dropped), essential event executed when provider ready
     const consent = getConsent();
     expect(consent?.status).toBe('denied');
     expect(getDiagnostics()?.queue.totalBuffered).toBe(0);

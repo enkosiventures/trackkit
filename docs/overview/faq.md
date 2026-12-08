@@ -142,7 +142,7 @@ Trackkit doesn’t enforce your policy for you, but it:
 - treats categories differently when consent is `denied`,
 - and exposes configuration options to control how strict that separation is.
 
-Trackkit internally only marks identify and minimal provider-setup signals as essential. All other events are analytics by default.
+Trackkit marks nothing as essential itself. All events, including `identify`, are analytics unless you pass `'essential'` to `track()`.
 
 ## Does Trackkit batch events?
 

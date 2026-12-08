@@ -63,7 +63,7 @@ describe('createSSRQueue (request-scoped)', () => {
     expect(q.events.map(e => [e.type, e.args, e.category])).toEqual([
       ['track', ['signup', { plan: 'pro' }], 'analytics'],
       ['track', ['consent_shown'], 'essential'],
-      ['identify', ['u1'], 'essential'],
+      ['identify', ['u1'], 'analytics'],
     ]);
   });
 

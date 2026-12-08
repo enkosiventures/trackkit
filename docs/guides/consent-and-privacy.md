@@ -17,7 +17,7 @@ Trackkit buffers analytics events until consent allows sending (if your policy r
 - **`granted`** — events flow; queued events are flushed
 - **`denied`** — non-essential events dropped; (optionally) essential events allowed if configured
 
-Essential categories (like `identify`) may still be allowed if configured; non-essential analytics respect the policy.
+Events you mark as essential may still be allowed if configured; everything else, including `identify`, respects the policy.
 
 
 ## Consent Categories

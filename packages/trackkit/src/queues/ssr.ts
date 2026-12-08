@@ -112,7 +112,7 @@ export function createSSRQueue<E extends EventMap = AnyEventMap>(): SSRRequestQu
       pushBounded(queue, makeSSREvent('pageview', [], 'analytics', pageviewContext(url)));
     },
     identify(userId: string | null) {
-      pushBounded(queue, makeSSREvent('identify', [userId], 'essential'));
+      pushBounded(queue, makeSSREvent('identify', [userId], 'analytics'));
     },
     get events() { return queue.slice(); },
     get size() { return queue.length; },

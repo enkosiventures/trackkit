@@ -47,7 +47,7 @@ export function pageview(url?: string) {
 
 export function identify(userId: string | null) {
   if (isServer()) {
-    enqueueSSREvent('identify', [userId], 'essential');
+    enqueueSSREvent('identify', [userId], DEFAULT_CATEGORY);
   } else {
     ensureInstance().identify(userId);
   }

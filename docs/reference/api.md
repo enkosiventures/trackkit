@@ -150,6 +150,8 @@ identify('user_123');
 identify(null); // clear user association
 ```
 
+`identify` is an analytics event: it is queued while consent is pending and dropped when consent is denied, even with `allowEssentialOnDenied`. The user ID is attached to later events only while analytics consent is granted.
+
 Provider support for identify varies; check provider docs.
 
 ---
@@ -354,7 +356,7 @@ Pass an event map (`createSSRQueue<MyEvents>()`) to type-check `track()` the sam
 |--------|-------------|
 | `track(name, props?, category?)` | Record a custom event. `category` defaults to `'analytics'`. |
 | `pageview(url?)` | Record a pageview. Without `url`, the browser's URL at replay time is used. |
-| `identify(userId)` | Record a user identification (category `'essential'`). |
+| `identify(userId)` | Record a user identification (category `'analytics'`). |
 | `events` | Copy of the recorded events, oldest first. |
 | `size` | Number of recorded events. |
 | `serialize()` | `<script>` tag that sets `window.__TRACKKIT_SSR_QUEUE__`. Escaped for safe embedding in HTML. |

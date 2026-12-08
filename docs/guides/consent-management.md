@@ -55,7 +55,7 @@ const off = analytics.onConsentChange((status, prev) => {
 * **granted**
   All events flow immediately (subject to DNT, domain filters, etc.).
 * **denied**
-  Non-essential events are dropped (not queued). If `allowEssentialOnDenied` is `true`, **essential** events (like `identify`) still send; otherwise they’re blocked.
+  Non-essential events are dropped (not queued). If `allowEssentialOnDenied` is `true`, events you marked **essential** (`track(name, props, 'essential')`) still send; otherwise they’re blocked. `identify` is never essential.
 
 ### Transitions
 
@@ -65,7 +65,9 @@ const off = analytics.onConsentChange((status, prev) => {
 
 ### Essential vs analytics categories
 
-Trackkit splits events into [`essential` and `analytics` categories](/reference/glossary#essential-vs-analytics-events). Internally, only `identify` and minimal provider bootstrap signals are essential. All track / pageview events are analytics unless marked otherwise by your own wrapper.
+Trackkit splits events into [`essential` and `analytics` categories](/reference/glossary#essential-vs-analytics-events). Trackkit marks nothing as essential itself: `track`, `pageview` and `identify` are all analytics. An event is essential only when you pass `'essential'` as the third argument to `track()`.
+
+`identify` is always analytics because a user ID is personal data. It is queued while consent is pending and dropped when consent is denied. The stored user ID is also attached to events only while analytics consent is granted, so essential events sent before consent or after denial never carry it.
 
 When `allowEssentialOnDenied = true`, essential events can still be sent after denial (useful for strictly-necessary product telemetry). Otherwise, **all** events are blocked on denial.
 
@@ -91,7 +93,7 @@ const analytics = createAnalytics({
     requireExplicit: true,
 
     /**
-     * If denied, allow essential events (e.g. identify) to pass.
+     * If denied, allow events marked essential to pass (identify is never essential).
      * @default false
      */
     allowEssentialOnDenied: false,
@@ -214,7 +216,7 @@ analytics.onConsentChange((status) => {
 Common symptoms & checks:
 
 * **“Events aren’t sending”** → `getConsent().status` must be `granted`. Pending queues; denied drops.
-* **“My identify still sends after denial”** → Set `allowEssentialOnDenied: false`.
+* **“My identify doesn’t send”** → `identify` needs analytics consent. It is queued while consent is pending and dropped after denial.
 * **“Users weren’t re-asked after policy update”** → Ensure `policyVersion` changed and persistence is enabled.
 
 
@@ -263,6 +265,6 @@ If your CMP provides granular categories, gate calls accordingly and keep Trackk
 
 * **Configuration reference:** environment-driven consent config, defaults, and examples.
 * **Queue Management:** deeper dive into pending/flush semantics and SSR hydration.
-* **Provider Guides:** see how each adapter behaves under consent (e.g., identify being essential).
+* **Provider Guides:** see how each adapter behaves under consent (e.g., which adapters support identify).
 
 If anything in this doc conflicts with your legal requirements, defer to your counsel and tune the options accordingly.

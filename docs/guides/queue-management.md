@@ -48,8 +48,8 @@ An event must pass *all* gates to be sent.
 
 Trackkit distinguishes between two categories:
 
-- **`essential`** — lifecycle-critical calls such as `identify`, provider setup pings, or framework-level events.
-- **`analytics`** — regular events (`track`, `pageview`) subject to consent and policy gating.
+- **`essential`** — events you mark as strictly necessary with `track(name, props, 'essential')`.
+- **`analytics`** — everything else (`track`, `pageview`, `identify`), subject to consent and policy gating.
 
 When consent = **denied**, only essential events remain eligible for sending; analytics events are dropped or queued depending on your policy settings. Essential events are only sent under denial when `allowEssentialOnDenied` is true; otherwise they are dropped.
 

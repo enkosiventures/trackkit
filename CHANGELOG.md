@@ -13,6 +13,7 @@ During the **0.x beta**, breaking changes may occur between minor versions and w
 ### Security
 
 - **SSR events could leak between requests.** `ssrTrack`, `ssrPageview` and `ssrIdentify` write to one queue held in the server process, and nothing emptied it, so every rendered page carried the events (including `ssrIdentify` user IDs) of all earlier requests on that server. `serializeSSRQueue()` with no argument now empties that queue after serializing it, and the queue is capped at 100 events.
+- **`identify()` ignored consent.** It was tagged essential, so the user ID was sent while consent was pending, and after denial when `allowEssentialOnDenied` was set. The stored ID was also attached to essential events sent without consent. `identify()` is now an analytics event, and the user ID is attached to events only while analytics consent is granted.
 
 ### Added
 

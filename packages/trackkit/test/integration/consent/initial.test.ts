@@ -71,20 +71,21 @@ describe('Consent: initial state behavior', () => {
     await facade.waitForReady();
 
     // Essential allowed
-    facade.identify('u-1');
+    facade.track('essential_evt', { a: 1 }, 'essential');
 
-    // Non-essential dropped
+    // Non-essential dropped (identify carries a user ID, so it is analytics)
+    facade.identify('u-1');
     facade.pageview();
     facade.track('e1');
 
     await tick();
 
     const { identifyCalls, pageviewCalls, eventCalls } = provider.diagnostics;
-    expect(identifyCalls.length).toBe(1);
-    expect(identifyCalls[0]).toBe('u-1');
+    expect(identifyCalls.length).toBe(0);
+    expect(eventCalls.map(e => e.name)).toEqual(['essential_evt']);
+    expect(eventCalls[0].pageContext?.userId).toBeUndefined();
 
     expect(pageviewCalls.length).toBe(0);
-    expect(eventCalls.length).toBe(0);
     expect(facade.getQueueSize()).toBe(0);
   });
 

@@ -96,13 +96,14 @@ describe('AnalyticsFacade policy gates', () => {
     const spy = createSpyProvider();
     facade.setProvider(spy);
 
-    // Essential identify should pass, analytics track should be dropped
+    // Essential track should pass; analytics track and identify should be dropped
     facade.identify('u1');
+    facade.track('allowed', {}, 'essential');
     facade.track('blocked');
 
     await tick(5);
     const calls = spy._get();
-    expect(calls.identifyCalls.length).toBe(1);
-    expect(calls.eventCalls.length).toBe(0);
+    expect(calls.identifyCalls.length).toBe(0);
+    expect(calls.eventCalls.map((e: any) => e.args[0])).toEqual(['allowed']);
   });
 });

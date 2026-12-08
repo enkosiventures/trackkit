@@ -7,7 +7,7 @@ import { ContextService } from './context';
 import { ProviderManager } from './provider-manager';
 import { NavigationService } from './navigation';
 import { logger, createLogger, setGlobalLogger } from '../util/logger';
-import { DEFAULT_CATEGORY, DEFAULT_PROVIDER_OPTIONS, ESSENTIAL_CATEGORY, FACADE_BASE_DEFAULTS } from '../constants';
+import { DEFAULT_CATEGORY, DEFAULT_PROVIDER_OPTIONS, FACADE_BASE_DEFAULTS } from '../constants';
 import { AnalyticsError, setUserErrorHandler } from '../errors';
 import { DiagnosticsService } from './diagnostics';
 import type { StatefulProvider } from '../providers/stateful-wrapper';
@@ -226,7 +226,9 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
 
   identify(userId: string | null) {
     this.userId = userId;
-    this.execute({ type: 'identify', args: [userId], category: ESSENTIAL_CATEGORY });
+    // A user ID is personal data: identify is gated like any analytics event
+    // (queued while consent is pending, dropped when denied).
+    this.execute({ type: 'identify', args: [userId], category: DEFAULT_CATEGORY });
   }
 
   // Consent passthroughs
@@ -393,7 +395,9 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     }
 
     const resolvedUrl = this.contextService.normalizeUrl(url ?? this.contextService.resolveCurrentUrl());
-    const ctx = this.contextService.buildPageContext(resolvedUrl, this.userId);
+    // Only attach the user ID when analytics consent allows it, so essential
+    // events sent while consent is pending or denied never carry it.
+    const ctx = this.contextService.buildPageContext(resolvedUrl, this.analyticsAllowed() ? this.userId : null);
 
     if (isServer() && type !== 'identify') {
       this.queues.enqueue(type, args as any, category, ctx); 
@@ -470,6 +474,10 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
       events = events.filter(e => e.category === 'essential');
     }
     return this.executeQueuedEvents(events);
+  }
+
+  private analyticsAllowed(): boolean {
+    return this.consent ? this.consent.isAllowed(DEFAULT_CATEGORY) : true;
   }
 
   private consentDeniedFastFlush(): number {
