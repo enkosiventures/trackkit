@@ -487,12 +487,21 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
   }
 
   private executeQueuedEvents(events: QueuedEventUnion[]) {
-    events.forEach(e => this.execute({
-      type: e.type as EventType,
-      args: e.args,
-      url: e.pageContext?.url,
-      category: e.category,
-    }));
+    events.forEach(e => {
+      // Pageviews carry their URL in pageContext. Queues serialized by
+      // trackkit <= 0.1.0 put it in args[0] instead; accept both.
+      if (e.type === 'pageview') {
+        const legacyUrl = typeof e.args?.[0] === 'string' ? e.args[0] : undefined;
+        this.execute({ type: 'pageview', url: e.pageContext?.url ?? legacyUrl, category: e.category });
+        return;
+      }
+      this.execute({
+        type: e.type as EventType,
+        args: e.args,
+        url: e.pageContext?.url,
+        category: e.category,
+      });
+    });
     return events.length;
   }
 

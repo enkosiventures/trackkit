@@ -8,6 +8,27 @@ During the **0.x beta**, breaking changes may occur between minor versions and w
 
 ---
 
+## [Unreleased]
+
+### Security
+
+- **SSR events could leak between requests.** `ssrTrack`, `ssrPageview` and `ssrIdentify` write to one queue held in the server process, and nothing emptied it, so every rendered page carried the events (including `ssrIdentify` user IDs) of all earlier requests on that server. `serializeSSRQueue()` with no argument now empties that queue after serializing it, and the queue is capped at 100 events.
+
+### Added
+
+- `createSSRQueue()` in `trackkit/ssr`: a queue scoped to one request, with `track`, `pageview`, `identify`, `events`, `size`, `serialize()` and `clear()`. Accepts an event map for typed `track()`.
+
+### Changed
+
+- SSR pageviews store their URL in `pageContext`, like client pageviews. Pageviews serialized by 0.1.0 still replay with the right URL.
+- SSR event props are copied when recorded.
+
+### Deprecated
+
+- `ssrTrack`, `ssrPageview`, `ssrIdentify`, `enqueueSSREvent`, `getSSRQueue` and `getSSRQueueLength`. They log a one-time warning when used on a server. Use `createSSRQueue()`.
+
+---
+
 ## [0.1.0] - 2026-03-24
 
 First public beta release.

@@ -188,13 +188,14 @@ You can safely read `queue.facadeQueueBuffered`, `queue.ssrQueueBuffered`, and `
 On the **server**, collect events and serialize into the HTML:
 
 ```ts
-// Server
-import { ssrTrack, serializeSSRQueue } from 'trackkit/ssr';
+// Server, once per request
+import { createSSRQueue } from 'trackkit/ssr';
 
-ssrTrack('server_render', { route: '/product/123' });
+const ssr = createSSRQueue();
+ssr.track('server_render', { route: '/product/123' });
 
 // In your template <head>:
-head += serializeSSRQueue();
+head += ssr.serialize();
 // emits: <script>window.__TRACKKIT_SSR_QUEUE__=[...];</script>
 ```
 
@@ -202,7 +203,7 @@ On the **client**, Trackkit automatically hydrates and replays SSR events *after
 
 > SSR events preserve their category ([`essential` or `analytics`](/reference/glossary#essential-vs-analytics-events)) and are subject to the same consent and PolicyGate rules as runtime events. Hydration does not bypass consent.
 
-> The SSR queue is global per page via `window.__TRACKKIT_SSR_QUEUE__`. Any facade you create on the client (instance or singleton) will see that queue and gate replay through the same consent and policy rules as normal events.
+> On the server, create one queue per request with `createSSRQueue()`. The process-wide `ssrTrack()` helpers are shared by every request and are deprecated (see the [SSR guide](/guides/ssr)). In the browser, the serialized events are exposed per page via `window.__TRACKKIT_SSR_QUEUE__`. Any facade you create on the client (instance or singleton) will see that queue and gate replay through the same consent and policy rules as normal events.
 
 
 ## Transports & resilience (advanced)

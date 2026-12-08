@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, beforeEach, assert, afterEach } from 'vitest';
-import { getSSRQueueLength, serializeSSRQueue } from '../../../src/ssr';
+import { createSSRQueue, getSSRQueueLength, serializeSSRQueue } from '../../../src/ssr';
 import { hydrateSSRQueue } from '../../../src/queues/ssr';
 import { resetTests, tick } from '../../helpers/core';
 import { setupAnalytics } from '../../helpers/providers';
@@ -42,6 +42,50 @@ describe('SSR hydration from facade', () => {
 
     expect(provider!.diagnostics.eventCalls.length).toBe(1);
     expect(getSSRQueueLength()).toBe(0); // hydrate clears the queue
+  });
+});
+
+
+describe('SSR pageview replay', () => {
+  beforeEach(() => {
+    resetTests();
+  });
+
+  afterEach(() => {
+    resetTests();
+  });
+
+  async function replay(queue: any[]) {
+    (globalThis as any).__TRACKKIT_SSR_QUEUE__ = queue;
+    const { facade, provider } = await setupAnalytics({
+      autoTrack: false,
+      trackLocalhost: true,
+      consent: { initialStatus: 'granted', disablePersistence: true },
+    }, { mode: 'factory' });
+    assert(facade);
+    await facade.waitForReady?.({ timeoutMs: 200, mode: 'provider' });
+    await tick(10);
+    return provider!.diagnostics.pageviewCalls;
+  }
+
+  it('replays a createSSRQueue pageview with its URL in the page context', async () => {
+    const ssr = createSSRQueue();
+    ssr.pageview('/from-server?ref=ssr');
+    const calls = await replay(ssr.events);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: '/from-server?ref=ssr' });
+    expect(calls[0].hostname).toBeTruthy();
+  });
+
+  it('replays a pageview serialized by trackkit 0.1.0 (URL in args[0])', async () => {
+    const calls = await replay([{
+      id: 'legacy', type: 'pageview', timestamp: Date.now(),
+      args: ['/legacy-url'], category: 'analytics',
+    }]);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: '/legacy-url' });
   });
 });
 

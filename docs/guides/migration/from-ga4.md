@@ -232,10 +232,11 @@ If you do SSR and want server-side events:
 
 ```ts
 // server
-import { ssrTrack, serializeSSRQueue } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
 
-ssrTrack('server_render', { route: req.path });
-head += serializeSSRQueue(); // injects <script>window.__TRACKKIT_SSR_QUEUE__=...</script>
+const ssr = createSSRQueue(); // one per request
+ssr.track('server_render', { route: req.path });
+head += ssr.serialize(); // injects <script>window.__TRACKKIT_SSR_QUEUE__=...</script>
 ```
 
 On the client, your usual `createAnalytics` call will hydrate and replay the SSR queue when consent allows.

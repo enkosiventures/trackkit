@@ -14,11 +14,12 @@ export {
 } from './facade/singleton';
 
 
-// SSR queue helpers (advanced)
-// Trackkit maintains a single SSR event queue per page via window.__TRACKKIT_SSR_QUEUE__.
-// These helpers are for advanced integrations that need to inspect or
-// manipulate the SSR queue directly. Most apps only need `serializeSSRQueue()`
-// from the `trackkit/ssr` entry and should avoid touching the queue internals.
+// Recommended: one queue per request. Events never leak between requests.
+export { createSSRQueue, type SSRRequestQueue } from './queues/ssr';
+
+// Process-wide queue helpers (deprecated on the server: the queue is shared
+// by every request). The browser hydrates from window.__TRACKKIT_SSR_QUEUE__
+// whichever API produced it.
 export {
   serializeSSRQueue,
   getSSRQueue,

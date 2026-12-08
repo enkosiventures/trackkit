@@ -1,33 +1,34 @@
 import { useState } from 'react';
 import type { GetServerSideProps } from 'next';
-import { ssrPageview, ssrTrack, getSSRQueue } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
+import type { SSRRequestQueue } from 'trackkit/ssr';
 import { analytics } from '../lib/analytics';
 
 type HomeProps = {
   url: string;
-  serverEvents: any[]; // Pass server state to client for visualization
+  // Events recorded for this request only. _document serializes them into
+  // the HTML; the page also renders them for the demo.
+  ssrEvents: SSRRequestQueue['events'];
 };
 
 export const getServerSideProps: GetServerSideProps<HomeProps> = async (ctx) => {
   const url = ctx.resolvedUrl || '/';
 
-  // 1. Generate Server Events
-  ssrPageview(url);
-  ssrTrack('server_data_prefetched', { source: 'cms', latency_ms: 45 });
-
-  // 2. Capture them to display in the UI (purely for demo purposes)
-  //    In a real app, _document takes care of the actual hydration transport.
-  const serverEvents = JSON.parse(JSON.stringify(getSSRQueue() || []));
+  // One queue per request: events never leak into another visitor's page.
+  const ssr = createSSRQueue();
+  ssr.pageview(url);
+  ssr.track('server_data_prefetched', { source: 'cms', latency_ms: 45 });
 
   return {
     props: {
       url,
-      serverEvents,
+      // Plain JSON (undefined fields dropped) so Next can serialize the props.
+      ssrEvents: JSON.parse(JSON.stringify(ssr.events)),
     },
   };
 };
 
-export default function Home({ url, serverEvents }: HomeProps) {
+export default function Home({ url, ssrEvents }: HomeProps) {
   const [clientLog, setClientLog] = useState<string[]>([]);
 
   const handleTrack = () => {
@@ -57,11 +58,11 @@ export default function Home({ url, serverEvents }: HomeProps) {
             These events were generated in <code>getServerSideProps</code> and injected into <code>window.__TRACKKIT_SSR_QUEUE__</code>.
           </p>
           <ul style={{ background: 'white', border: '1px solid #ddd', padding: '1rem', listStyle: 'none', borderRadius: '4px', fontFamily: 'monospace', fontSize: '0.85em' }}>
-            {serverEvents.map((evt, i) => (
+            {ssrEvents.map((evt, i) => (
               <li key={i} style={{ marginBottom: '0.5rem', borderBottom: '1px solid #eee', paddingBottom: '0.5rem' }}>
                 <span style={{ color: '#d04255', fontWeight: 'bold' }}>[Server]</span> {evt.type}
-                {evt.type === 'pageview' && <span style={{ color: '#666' }}> ({evt.args[0]})</span>}
-                {evt.type === 'track' && <span style={{ color: '#666' }}> ({evt.args[0]})</span>}
+                {evt.type === 'pageview' && <span style={{ color: '#666' }}> ({evt.pageContext?.url})</span>}
+                {evt.type === 'track' && <span style={{ color: '#666' }}> ({String(evt.args[0])})</span>}
               </li>
             ))}
           </ul>

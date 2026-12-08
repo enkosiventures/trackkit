@@ -3,7 +3,7 @@ import type { StatefulProvider } from '../providers/stateful-wrapper';
 import { AnalyticsFacade } from './index';
 import type { ConsentCategory, ConsentStatus } from '../consent/types';
 import { isServer } from '../util/env';
-import { enqueueSSREvent } from '../queues';
+import { enqueueSSREvent, enqueueSSRPageview } from '../queues';
 import { DEFAULT_CATEGORY } from '../constants';
 
 let instance: AnalyticsFacade | null = null;
@@ -39,7 +39,7 @@ export function track(name: string, props?: Props, category: ConsentCategory = D
 
 export function pageview(url?: string) {
   if (isServer()) {
-    enqueueSSREvent('pageview', url ? [url] : [], DEFAULT_CATEGORY);
+    enqueueSSRPageview(url);
   } else {
     ensureInstance().pageview(url);
   }

@@ -74,15 +74,21 @@ and any props are accepted.
 Trackkit ships a dedicated SSR entry:
 
 ```ts
-import { ssrPageview } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
 
-export function render() {
-  ssrPageview('/home');
+export function render(req) {
+  const ssr = createSSRQueue(); // one queue per request
+  ssr.pageview(req.url);
+  return `<head>${ssr.serialize()}</head>...`;
 }
 ```
 
 SSR events are serialised into the page and hydrated into the client runtime
 queue exactly once.
+
+> **Upgrading from 0.1.0:** `ssrTrack`, `ssrPageview` and `ssrIdentify` write to
+> a queue that every request on the server shares, so one visitor's events can
+> appear in another visitor's page. They are deprecated; use `createSSRQueue()`.
 
 See the **[full SSR documentation](https://trackkit.enkosiventures.com/guides/ssr)** for complete guidance.
 

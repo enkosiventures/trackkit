@@ -72,30 +72,38 @@ pnpm dev
 ### Server-side pageview (`pages/index.tsx`)
 
 ```ts
-import { pageview } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
 
 export const getServerSideProps = async (ctx) => {
-  pageview(ctx.resolvedUrl || '/');
-  return { props: {} };
+  const ssr = createSSRQueue(); // one queue per request
+  ssr.pageview(ctx.resolvedUrl || '/');
+  ssr.track('server_data_prefetched', { source: 'cms', latency_ms: 45 });
+  return { props: { ssrEvents: JSON.parse(JSON.stringify(ssr.events)) } };
 };
 ```
 
 This demonstrates:
 
-* SSR pageviews are written to the SSR queue.
+* SSR events are recorded on a queue that belongs to this request only.
 * No provider is running on the server.
-* Queue entries accumulate per request only.
+* The events travel to `_document` through page props, so concurrent requests never see each other's events.
 
 ### Hydration of SSR queue (`_document.tsx`)
 
 ```tsx
 import { serializeSSRQueue } from 'trackkit/ssr';
 
-const ssrQueue = serializeSSRQueue();
-<script dangerouslySetInnerHTML={{
-  __html: `window.__TRACKKIT_SSR_QUEUE__ = ${ssrQueue};`
-}} />
+// in MyDocument.render()
+const ssrEvents = this.props.__NEXT_DATA__.props?.pageProps?.ssrEvents;
+
+<div dangerouslySetInnerHTML={{ __html: serializeSSRQueue(ssrEvents) }} />
 ```
+
+`serializeSSRQueue(events)` returns the complete, escaped `<script>` tag. Place it before `<NextScript />` so the queue exists when the client bundle starts.
+
+::: warning
+Don't read a process-wide queue (`getSSRQueue()`, or `serializeSSRQueue()` with no argument) in `_document`. The Next.js server handles every visitor in the same process, so such a queue mixes events from different requests.
+:::
 
 This is the official pipeline:
 

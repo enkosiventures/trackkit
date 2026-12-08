@@ -35,6 +35,7 @@ export default defineConfig({
         '**/*.d.ts',
         'src/**/e2e/**',
         'src/**/index.ts',
+        'src/ssr.ts', // re-export-only entry (like index.ts); v8 reports a phantom branch on it
         'src/**/types.ts',
         'src/**/fixtures/**',
         'src/**/__mocks__/**',
