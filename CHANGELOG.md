@@ -18,6 +18,7 @@ During the **0.x beta**, breaking changes may occur between minor versions and w
 
 ### Fixed
 
+- The published package did not include the `LICENSE` file.
 - Invalid configuration (for example a missing site ID) was reported only through `onError` or in debug mode, so analytics silently fell back to the no-op provider. Without `onError`, `INVALID_CONFIG` and `INIT_FAILED` are now always printed with `console.warn`.
 - `detectBlockers` no longer injects Google's `analytics.js` into the page to test for blockers. That loaded and ran Google's tracker on the host site and failed under a strict CSP. Detection now uses only the fetch and image probes.
 - With `connection.monitor` on and `offlineStorage` off, events sent while offline threw `NOT_INITIALIZED`.
