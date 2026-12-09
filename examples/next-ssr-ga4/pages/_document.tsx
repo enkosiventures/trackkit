@@ -1,37 +1,26 @@
 import Document, { Html, Head, Main, NextScript } from 'next/document';
-import type { DocumentProps, DocumentContext } from 'next/document';
-import { getSSRQueue, serializeSSRQueue } from 'trackkit/ssr';
+import { serializeSSRQueue } from 'trackkit/ssr';
 
-type Props = DocumentProps & {
-  initialQueueState?: any[];
-};
-
-class MyDocument extends Document<Props> {
-  static async getInitialProps(ctx: DocumentContext) {
-    const initialProps = await Document.getInitialProps(ctx);
-    
-    // 1. Capture what happened during getServerSideProps
-    const initialQueueState = [...(getSSRQueue() || [])];
-
-    return { ...initialProps, initialQueueState };
-  }
-
+class MyDocument extends Document {
   render() {
-    const { initialQueueState } = this.props;
+    // Events this request's page recorded with createSSRQueue() (see pages/index.tsx).
+    // Reading them from page props keeps them scoped to this request; never read
+    // a process-wide queue here, because the server is shared by every visitor.
+    const ssrEvents = this.props.__NEXT_DATA__.props?.pageProps?.ssrEvents;
 
     return (
       <Html lang="en">
         <Head />
         <body>
           <Main />
-          
-          {/* 2. Inject using the CORRECT global variable expected by Trackkit */}
-          {initialQueueState && initialQueueState.length > 0 && (
+
+          {/* Before NextScript, so window.__TRACKKIT_SSR_QUEUE__ exists when the client SDK starts */}
+          {Array.isArray(ssrEvents) && ssrEvents.length > 0 && (
             <div
               id="trackkit-ssr"
               dangerouslySetInnerHTML={{
                 // serializeSSRQueue escapes </script> breakouts and other XSS vectors
-                __html: serializeSSRQueue(initialQueueState),
+                __html: serializeSSRQueue(ssrEvents),
               }}
             />
           )}

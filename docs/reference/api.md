@@ -34,11 +34,10 @@ For server-side rendering (SSR), import from `trackkit/ssr`:
 
 | Function | Purpose |
 |----------|---------|
-| `serializeSSRQueue()` | Emit `<script>` hydration payload. |
-| `getSSRQueue()` | Retrieve queue array (server only). |
-| `enqueueSSREvent()` | Low-level queue write. |
-| `getSSRQueueLength()` | Convenience helper |
-| `ssrTrack()` / `ssrPageview()` / `ssrIdentify()` | Server-side variants that queues instead of dispatching. |
+| `createSSRQueue()` | Create a queue for one request. Record events with its `track` / `pageview` / `identify`, then embed `serialize()` in the HTML. **Use this.** |
+| `serializeSSRQueue(events?)` | Emit the `<script>` hydration payload for `events`; with no argument, for the process-wide queue, which it then empties. |
+| `ssrTrack()` / `ssrPageview()` / `ssrIdentify()` | *Deprecated.* Write to the process-wide queue, which every request on the server shares. |
+| `getSSRQueue()` / `getSSRQueueLength()` / `enqueueSSREvent()` | *Deprecated.* Read or write the process-wide queue. |
 
 TypeScript types are also exported from the main module:
 
@@ -150,6 +149,8 @@ Associate a user identifier with subsequent events.
 identify('user_123');
 identify(null); // clear user association
 ```
+
+`identify` is an analytics event: it is queued while consent is pending and dropped when consent is denied, even with `allowEssentialOnDenied`. The user ID is attached to later events only while analytics consent is granted.
 
 Provider support for identify varies; check provider docs.
 
@@ -334,83 +335,60 @@ The SSR subpath is used when you need to:
 
 It **never initialises providers on the server**.
 
-### Server-side event functions
+### `createSSRQueue<E>(): SSRRequestQueue<E>`
 
-These mirror the main event methods but target the SSR queue instead.
-
-#### `track(eventName: string, props?: Record<string, unknown>): void`
-
-Record a custom event into the SSR queue.
-
-Call this in `getServerSideProps`, `getInitialProps`, or your framework’s SSR hooks:
+Create a queue for **one request**. Nothing recorded on it is visible to any other request.
 
 ```ts
-import { ssrTrack } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
 
 export async function getServerSideProps(ctx) {
-  ssrTrack('landing_viewed', { path: ctx.resolvedUrl });
-  return { props: {} };
+  const ssr = createSSRQueue();
+  ssr.pageview(ctx.resolvedUrl || '/');
+  ssr.track('landing_viewed', { path: ctx.resolvedUrl });
+  return { props: { ssrEvents: JSON.parse(JSON.stringify(ssr.events)) } };
 }
 ```
 
-#### `pageview(url?: string): void`
+Pass an event map (`createSSRQueue<MyEvents>()`) to type-check `track()` the same way as `createAnalytics<E>()`.
 
-Record a SSR pageview event.
+| Member | Description |
+|--------|-------------|
+| `track(name, props?, category?)` | Record a custom event. `category` defaults to `'analytics'`. |
+| `pageview(url?)` | Record a pageview. Without `url`, the browser's URL at replay time is used. |
+| `identify(userId)` | Record a user identification (category `'analytics'`). |
+| `events` | Copy of the recorded events, oldest first. |
+| `size` | Number of recorded events. |
+| `serialize()` | `<script>` tag that sets `window.__TRACKKIT_SSR_QUEUE__`. Escaped for safe embedding in HTML. |
+| `clear()` | Drop all recorded events. |
 
-```ts
-import { pageview as ssrPageview } from 'trackkit/ssr';
+A queue holds at most 100 events; the oldest are dropped beyond that. Props are copied when recorded.
 
-export async function getServerSideProps(ctx) {
-  ssrPageview(ctx.resolvedUrl || '/');
-  return { props: {} };
-}
-```
+The client-side facade hydrates from `window.__TRACKKIT_SSR_QUEUE__` once, then treats the queue as drained.
 
-#### `identify(userId: string | null): void`
+### `serializeSSRQueue(events?: QueuedEvent[]): string`
 
-Record a SSR identify event, if you wish to associate the pageview with a user ID at render time.
-
-
-### SSR queue utilities
-
-These are **advanced** and typically only used in framework integrations or custom SSR setups.
-
-#### `serializeSSRQueue(): string`
-
-Serialize the current SSR queue as a JSON string suitable for embedding into HTML.
-
-Typical usage in a custom `_document` or equivalent:
+Return a `<script>` tag that hands `events` to the client SDK, escaped so the data cannot break out of the tag. Use it when you hold the events yourself, for example `ssr.events` passed through page props to a Next.js `_document`:
 
 ```tsx
 import { serializeSSRQueue } from 'trackkit/ssr';
 
-const queueJson = serializeSSRQueue();
-
-<script
-  dangerouslySetInnerHTML={{
-    __html: `window.__TRACKKIT_SSR_QUEUE__ = ${queueJson};`,
-  }}
-/>
+<div dangerouslySetInnerHTML={{ __html: serializeSSRQueue(ssrEvents) }} />
 ```
 
-The client-side facade will hydrate from `window.__TRACKKIT_SSR_QUEUE__` once, then treat the queue as drained.
+Called with **no argument**, it serializes the process-wide queue and then empties it.
 
-#### `getSSRQueue(): QueuedEvent[]`
+### Deprecated: process-wide queue helpers
 
-Return the current contents of the SSR queue as an array. Mostly useful in tests.
+`ssrTrack(name, props?, category?)`, `ssrPageview(url?)`, `ssrIdentify(userId)`, `enqueueSSREvent(type, args, category, pageContext?)`, `getSSRQueue()` and `getSSRQueueLength()` use a single queue held in the server process (`globalThis.__TRACKKIT_SSR_QUEUE__`). **Every request handled by that process shares it**, so concurrent requests can see each other's events, including user IDs from `ssrIdentify()`. They log a warning the first time they are used on a server and will be removed in a future minor version. Migrate to `createSSRQueue()`:
 
-#### `getSSRQueueLength(): number`
-
-Return the number of events currently buffered in the SSR queue.
-
-Used by diagnostics and advanced monitoring.
-
-#### `enqueueSSREvent(type: EventType, args: unknown[], category: ConsentCategory, pageContext?: PageContext): void`
-
-Low-level API: push a raw event into the SSR queue.
-
-Most users should prefer the higher-level `ssrTrack`, `ssrPageview`, and `ssrIdentify` helpers.
-`enqueueSSREvent` exists for custom integrations, migrations, or when bridging from a legacy analytics system.
+| Before | After |
+|--------|-------|
+| `ssrPageview(url)` | `ssr.pageview(url)` |
+| `ssrTrack(name, props)` | `ssr.track(name, props)` |
+| `ssrIdentify(id)` | `ssr.identify(id)` |
+| `serializeSSRQueue()` | `ssr.serialize()` |
+| `getSSRQueue()` | `ssr.events` |
 
 
 ## Error handling

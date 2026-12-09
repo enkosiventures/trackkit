@@ -142,7 +142,7 @@ Trackkit doesn’t enforce your policy for you, but it:
 - treats categories differently when consent is `denied`,
 - and exposes configuration options to control how strict that separation is.
 
-Trackkit internally only marks identify and minimal provider-setup signals as essential. All other events are analytics by default.
+Trackkit marks nothing as essential itself. All events, including `identify`, are analytics unless you pass `'essential'` to `track()`.
 
 ## Does Trackkit batch events?
 
@@ -180,8 +180,8 @@ There is a dedicated `trackkit/ssr` module for server-side usage. It:
 
 The key semantic points:
 
-- SSR functions (`ssrTrack`, `ssrPageview`, `ssrIdentify` from `trackkit/ssr`) **do not** initialise providers on the server.
-- The SSR queue is global per page render (e.g. exposed as `window.__TRACKKIT_SSR_QUEUE__`).
+- SSR recording (`createSSRQueue()` from `trackkit/ssr`) **does not** initialise providers on the server.
+- Create one SSR queue per request; it is serialized into that page as `window.__TRACKKIT_SSR_QUEUE__`. The older process-wide helpers (`ssrTrack`, `ssrPageview`, `ssrIdentify`) are shared by every request on the server and are deprecated.
 - On the client, the facade hydrates that queue once and then treats it as drained.
 
 Hydrated SSR events preserve their category (essential/analytics) and must pass through the same consent and policy gates as runtime events.

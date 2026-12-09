@@ -45,14 +45,22 @@ The docs live in `/docs` (VitePress). They’re the source of truth for behaviou
 
 ## Prerequisites
 
-* Node 18+ (LTS recommended)
-* pnpm 8+
+* Node 18+ (CI uses Node 22)
+* pnpm 10, pinned through the `packageManager` field. Enable it with corepack once per machine:
+  `corepack enable pnpm`. The root scripts call `pnpm` directly, so `corepack pnpm …` alone is not enough.
 * A GitHub account if you’re opening PRs
 
-Install dependencies:
+Install dependencies and build once. Some tests import from `dist/`, so `pnpm test` fails on a fresh checkout until you build:
 
 ```bash
 pnpm install
+pnpm build
+```
+
+End-to-end tests also need Playwright's browsers:
+
+```bash
+pnpm --filter trackkit exec playwright install chromium webkit
 ```
 
 ---
@@ -224,6 +232,8 @@ If your change touches public behaviour, expect review comments around:
 ---
 
 ## Reporting bugs
+
+For security problems, follow [SECURITY.md](./SECURITY.md) instead of opening a public issue.
 
 If you’ve hit a bug:
 

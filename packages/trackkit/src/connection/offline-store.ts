@@ -49,4 +49,14 @@ export class OfflineStore {
   constructor(private storage: OfflineStorage = new LocalStorageStorage()) {}
   async saveOffline(e: OfflineEvent[]) { await this.storage.save(e); }
   async drainOffline() { const e = await this.storage.load(); if (e.length) await this.storage.clear(); return e; }
+
+  /** Delete stored events matching `predicate`; returns how many were removed. */
+  async removeOffline(predicate: (e: OfflineEvent) => boolean): Promise<number> {
+    const all = await this.storage.load();
+    const keep = all.filter(e => !predicate(e));
+    if (keep.length === all.length) return 0;
+    await this.storage.clear();
+    if (keep.length) await this.storage.save(keep);
+    return all.length - keep.length;
+  }
 }

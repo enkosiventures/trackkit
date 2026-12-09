@@ -27,29 +27,29 @@ Use the SSR API when:
   Consent is evaluated only in the browser.
 
 - ❌ **Does NOT flush or send**  
-  Events are serialized into a global queue and replayed by the client.
+  Events are serialized into the HTML and replayed by the client.
 
 
 ## How hydration works
 
-During server render:
+Create **one queue per request** with `createSSRQueue()`, record events on it while rendering, and embed its `serialize()` output in the HTML:
 
 ```ts
-import { ssrTrack } from 'trackkit/ssr';
+import { createSSRQueue } from 'trackkit/ssr';
 
 export function renderPage(req) {
-  // Track an an event recorded during server-side rendering
-  ssrTrack('server_render', { path: req.path });
+  // One queue per request: nothing is shared with other requests.
+  const ssr = createSSRQueue();
+  ssr.pageview(req.url);
+  ssr.track('server_render', { path: req.path });
 
   const html = renderAppToString(req);
-  const head = renderHead();
 
   return `
     <!doctype html>
     <html>
       <head>
-        ${head}
-        ${serializeSSRQueue()} <!-- see below -->
+        ${ssr.serialize()}
       </head>
       <body>
         <div id="root">${html}</div>
@@ -60,22 +60,19 @@ export function renderPage(req) {
 }
 ```
 
-In your HTML template:
-
-```ts
-import { serializeSSRQueue } from 'trackkit/ssr';
-
-// inside your HTML template builder
-head += serializeSSRQueue();  // or {{ serializeSSRQueue() }}
-```
-
-This injects:
+`serialize()` returns a script tag, escaped so event data cannot break out of it:
 
 ```html
-<script>
-  window.__TRACKKIT_SSR_QUEUE__ = [...events...];
-</script>
+<script>window.__TRACKKIT_SSR_QUEUE__=[...events...];</script>
 ```
+
+Put it **before** your client bundle so the queue exists when the SDK starts.
+
+::: warning Don't use the process-wide queue on a server
+`ssrTrack()`, `ssrPageview()`, `ssrIdentify()` and `enqueueSSREvent()` write to a single queue that lives in the server process and is shared by **every request** that server handles. With concurrent visitors, one visitor's events, including `ssrIdentify()` user IDs, can be serialized into another visitor's page. These helpers are deprecated and log a warning on first use on the server. Use `createSSRQueue()` instead.
+
+If you can't migrate yet, call `serializeSSRQueue()` with **no arguments** exactly once per response. Since 0.1.1 that call also empties the process-wide queue, so events no longer pile up across responses. Concurrent requests that interleave on the same server can still mix their events, though.
+:::
 
 On the client:
 
@@ -84,17 +81,16 @@ import { createAnalytics } from 'trackkit';
 
 const analytics = createAnalytics({
   provider: { name: 'plausible', site: 'example.com' },
-  // same config as on the server
 });
 
-// At this point, any events captured during SSR and serialised into
-// window.__TRACKKIT_SSR_QUEUE__ are hydrated and replayed (subject to consent).
+// Any events serialised into window.__TRACKKIT_SSR_QUEUE__ are hydrated
+// and replayed (subject to consent).
 analytics.pageview(); // client-side navigation
 ```
 
 **Hydration semantics:**
 
-* The SSR queue is global: `window.__TRACKKIT_SSR_QUEUE__`.
+* In the browser, the serialized events live in `window.__TRACKKIT_SSR_QUEUE__` for that page only.
 * During client initialization, the SSR queue is hydrated once, replayed once (subject to consent and provider readiness), and then discarded.
 * Items are replayed **only if**:
 
@@ -112,15 +108,21 @@ For details on how events are buffered and drained across SSR + runtime queues, 
 ## API surface (from `trackkit/ssr`)
 
 ```ts
-import {
-  ssrTrack, ssrPageview, ssrIdentify,
-  serializeSSRQueue,
-  getSSRQueue, getSSRQueueLength, enqueueSSREvent
-} from 'trackkit/ssr';
+import { createSSRQueue, type SSRRequestQueue } from 'trackkit/ssr';
+
+const ssr = createSSRQueue();          // or createSSRQueue<MyEvents>() for typed track()
+ssr.pageview('/pricing');              // URL to report; omit to use the browser's URL at replay
+ssr.track('server_render', { a: 1 });  // optional third argument: consent category
+ssr.identify('user-123');
+ssr.events;                            // copy of recorded events
+ssr.size;                              // number of recorded events
+ssr.serialize();                       // <script> tag for the HTML
+ssr.clear();
 ```
 
 **Notes:**
 
-* `ssrTrack/ssrPageview/ssrIdentify` are SSR variants of the event methods that write to the SSR queue without loading providers or sending network requests.; they only write queue entries.
-* `enqueueSSREvent` is an advanced escape hatch for framework authors.
+* Each queue holds at most 100 events; the oldest are dropped beyond that.
+* Recorded props are copied, so changing an object after `track()` does not change the event.
 * The SSR queue is separate from the client runtime queue.
+* Deprecated process-wide helpers, kept for compatibility: `ssrTrack`, `ssrPageview`, `ssrIdentify`, `enqueueSSREvent`, `getSSRQueue`, `getSSRQueueLength`. `serializeSSRQueue(events)` serializes the array you pass; with no argument it serializes and empties the process-wide queue.

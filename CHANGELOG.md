@@ -8,6 +8,36 @@ During the **0.x beta**, breaking changes may occur between minor versions and w
 
 ---
 
+## [Unreleased]
+
+### Security
+
+- **SSR events could leak between requests.** `ssrTrack`, `ssrPageview` and `ssrIdentify` write to one queue held in the server process, and nothing emptied it, so every rendered page carried the events (including `ssrIdentify` user IDs) of all earlier requests on that server. `serializeSSRQueue()` with no argument now empties that queue after serializing it, and the queue is capped at 100 events.
+- **`identify()` ignored consent.** It was tagged essential, so the user ID was sent while consent was pending, and after denial when `allowEssentialOnDenied` was set. The stored ID was also attached to essential events sent without consent. `identify()` is now an analytics event, and the user ID is attached to events only while analytics consent is granted.
+- **Offline storage persisted blocked events.** While offline, events were written to `localStorage` before the policy gate ran, so events blocked by Do Not Track, denied consent or domain rules (including `identify` user IDs) were stored, and events were persisted before consent was given. Only events the gate allows are now persisted; pending events stay in memory, and stored analytics events are deleted when consent is denied.
+
+### Fixed
+
+- The published package did not include the `LICENSE` file.
+- Invalid configuration (for example a missing site ID) was reported only through `onError` or in debug mode, so analytics silently fell back to the no-op provider. Without `onError`, `INVALID_CONFIG` and `INIT_FAILED` are now always printed with `console.warn`.
+- `detectBlockers` no longer injects Google's `analytics.js` into the page to test for blockers. That loaded and ran Google's tracker on the host site and failed under a strict CSP. Detection now uses only the fetch and image probes.
+- With `connection.monitor` on and `offlineStorage` off, events sent while offline threw `NOT_INITIALIZED`.
+
+### Added
+
+- `createSSRQueue()` in `trackkit/ssr`: a queue scoped to one request, with `track`, `pageview`, `identify`, `events`, `size`, `serialize()` and `clear()`. Accepts an event map for typed `track()`.
+
+### Changed
+
+- SSR pageviews store their URL in `pageContext`, like client pageviews. Pageviews serialized by 0.1.0 still replay with the right URL.
+- SSR event props are copied when recorded.
+
+### Deprecated
+
+- `ssrTrack`, `ssrPageview`, `ssrIdentify`, `enqueueSSREvent`, `getSSRQueue` and `getSSRQueueLength`. They log a one-time warning when used on a server. Use `createSSRQueue()`.
+
+---
+
 ## [0.1.0] - 2026-03-24
 
 First public beta release.

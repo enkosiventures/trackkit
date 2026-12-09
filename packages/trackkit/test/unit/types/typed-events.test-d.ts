@@ -116,3 +116,25 @@ describe('Typed events — compile-time checks', () => {
     expectTypeOf<AnyEventMap>().toEqualTypeOf<EventMap>();
   });
 });
+
+describe('createSSRQueue<E>() typed events', () => {
+  it('constrains track() names and props', async () => {
+    const { createSSRQueue } = await import('../../../src/ssr');
+    const ssr = createSSRQueue<MyEvents>();
+
+    ssr.track('signup_completed', { plan: 'pro' });
+    // @ts-expect-error unknown event name
+    ssr.track('not_an_event', {});
+    // @ts-expect-error wrong prop type
+    ssr.track('purchase', { amount: '10', currency: 'USD' });
+    // @ts-expect-error required props missing
+    ssr.track('purchase');
+  });
+
+  it('accepts any event when untyped', async () => {
+    const { createSSRQueue } = await import('../../../src/ssr');
+    const ssr = createSSRQueue();
+    ssr.track('anything', { x: 1 });
+    ssr.track('no_props');
+  });
+});

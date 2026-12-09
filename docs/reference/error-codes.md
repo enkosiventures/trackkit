@@ -6,6 +6,8 @@ description: "Complete list of Trackkit error codes with explanations — queue 
 
 Trackkit surfaces typed `AnalyticsError` objects via your `onError` callback.
 
+If you don't pass `onError`, the built-in handler prints `INVALID_CONFIG` and `INIT_FAILED` to the console with `console.warn`, even without `debug: true`, because they usually mean no events are being sent. Each distinct message is printed once. Other codes are logged only when `debug: true`.
+
 | Code               | When it happens                                                                 | Typical action |
 |--------------------|---------------------------------------------------------------------------------|----------------|
 | `INIT_FAILED`      | Provider init failed (invalid config, script blocked, or runtime init error)    | Inspect `error.originalError`, verify env/host, check ad blockers |

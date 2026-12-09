@@ -7,14 +7,14 @@ import { ContextService } from './context';
 import { ProviderManager } from './provider-manager';
 import { NavigationService } from './navigation';
 import { logger, createLogger, setGlobalLogger } from '../util/logger';
-import { DEFAULT_CATEGORY, DEFAULT_PROVIDER_OPTIONS, ESSENTIAL_CATEGORY, FACADE_BASE_DEFAULTS } from '../constants';
+import { DEFAULT_CATEGORY, DEFAULT_PROVIDER_OPTIONS, FACADE_BASE_DEFAULTS } from '../constants';
 import { AnalyticsError, setUserErrorHandler } from '../errors';
 import { DiagnosticsService } from './diagnostics';
 import type { StatefulProvider } from '../providers/stateful-wrapper';
 import { QueueService, EventQueue, type QueuedEventUnion } from '../queues';
 import { isServer } from '../util/env';
 import { ConnectionMonitor } from '../connection/monitor';
-import { OfflineStore } from '../connection/offline-store';
+import { OfflineStore, type OfflineEvent } from '../connection/offline-store';
 import { PerformanceTracker } from '../performance/tracker';
 import type { ResolvedDispatcherOptions } from '../dispatcher/types';
 import { getId } from '../util';
@@ -92,10 +92,6 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     return returnIfInitialized(this._navigation, 'NavigationService');
   }
 
-  private get offline(): OfflineStore {
-    return returnIfInitialized(this._offline, 'OfflineStore');
-  }
-
   private get policy(): PolicyGate {
     return returnIfInitialized(this._policy, 'PolicyGate');
   }
@@ -164,8 +160,8 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
 
     // drain offline on reconnect
     this.connectionMonitor?.subscribe(async (state) => {
-      if (state === 'online' && this.offline) {
-        const items = await this.offline.drainOffline();
+      if (state === 'online' && this._offline) {
+        const items = await this._offline.drainOffline();
         items.forEach(e => this.execute(e)); // re-checks policy/consent
       }
     });
@@ -226,7 +222,9 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
 
   identify(userId: string | null) {
     this.userId = userId;
-    this.execute({ type: 'identify', args: [userId], category: ESSENTIAL_CATEGORY });
+    // A user ID is personal data: identify is gated like any analytics event
+    // (queued while consent is pending, dropped when denied).
+    this.execute({ type: 'identify', args: [userId], category: DEFAULT_CATEGORY });
   }
 
   // Consent passthroughs
@@ -393,26 +391,12 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     }
 
     const resolvedUrl = this.contextService.normalizeUrl(url ?? this.contextService.resolveCurrentUrl());
-    const ctx = this.contextService.buildPageContext(resolvedUrl, this.userId);
+    // Only attach the user ID when analytics consent allows it, so essential
+    // events sent while consent is pending or denied never carry it.
+    const ctx = this.contextService.buildPageContext(resolvedUrl, this.analyticsAllowed() ? this.userId : null);
 
     if (isServer() && type !== 'identify') {
       this.queues.enqueue(type, args as any, category, ctx); 
-      return;
-    }
-
-    if (this.connectionMonitor && !this.connectionMonitor.isHealthy() && this.offline) {
-      // Fire-and-forget; storage may be sync (localStorage) or async (future IndexedDB)
-      try {
-        const maybePromise = this.offline.saveOffline([
-          { type, args, url: resolvedUrl, category, timestamp: Date.now() }
-        ]);
-        // If it’s promise-like, don’t await—just catch to avoid unhandled rejections.
-        if (maybePromise && typeof (maybePromise as any).then === 'function') {
-          (maybePromise as Promise<void>).catch(() => { logger.error('offline save failed'); });
-        }
-      } catch {
-        logger.error('offline save threw synchronously');
-      }
       return;
     }
 
@@ -421,6 +405,15 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     const providerReady = this.isProviderReady();
     const transient = !providerReady || decision.reason === 'consent-pending';
     this.diagnostics.updatePolicyDiagnostics(decision.reason, transient);
+
+    // Persist to the offline store only events the policy gate fully allows.
+    // Blocked events (DNT, denied consent, excluded domain/path) are never
+    // written to storage, and consent-pending events stay in the in-memory
+    // queue below rather than being persisted before the user has chosen.
+    if (decision.ok && this.connectionMonitor && !this.connectionMonitor.isHealthy() && this._offline) {
+      this.saveOffline({ type, args, url: resolvedUrl, category, timestamp: Date.now() });
+      return;
+    }
 
     if (decision.ok && providerReady) {
       if (type === 'pageview') {
@@ -472,8 +465,25 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     return this.executeQueuedEvents(events);
   }
 
+  private analyticsAllowed(): boolean {
+    return this.consent ? this.consent.isAllowed(DEFAULT_CATEGORY) : true;
+  }
+
+  private saveOffline(event: OfflineEvent) {
+    // Fire-and-forget; storage may be sync (localStorage) or async (future IndexedDB)
+    try {
+      this._offline!.saveOffline([event]).catch(() => { logger.error('offline save failed'); });
+    } catch {
+      logger.error('offline save threw synchronously');
+    }
+  }
+
   private consentDeniedFastFlush(): number {
     const essentialsAllowed = this.consent?.isAllowed('essential') ?? false;
+
+    // Events persisted for later delivery must not outlive a denial either.
+    this._offline?.removeOffline(e => !(essentialsAllowed && e.category === 'essential'))
+      .catch(() => { logger.error('offline purge failed'); });
 
     if (!essentialsAllowed) {
       // nothing is allowed; drop all fast
@@ -487,12 +497,21 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
   }
 
   private executeQueuedEvents(events: QueuedEventUnion[]) {
-    events.forEach(e => this.execute({
-      type: e.type as EventType,
-      args: e.args,
-      url: e.pageContext?.url,
-      category: e.category,
-    }));
+    events.forEach(e => {
+      // Pageviews carry their URL in pageContext. Queues serialized by
+      // trackkit <= 0.1.0 put it in args[0] instead; accept both.
+      if (e.type === 'pageview') {
+        const legacyUrl = typeof e.args?.[0] === 'string' ? e.args[0] : undefined;
+        this.execute({ type: 'pageview', url: e.pageContext?.url ?? legacyUrl, category: e.category });
+        return;
+      }
+      this.execute({
+        type: e.type as EventType,
+        args: e.args,
+        url: e.pageContext?.url,
+        category: e.category,
+      });
+    });
     return events.length;
   }
 
