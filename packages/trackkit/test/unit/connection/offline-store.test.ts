@@ -30,4 +30,20 @@ describe('OfflineStore', () => {
     expect(stored.length).toBe(1000);
     expect(stored[0].timestamp).toBeGreaterThan(0);
   });
+
+  it('removeOffline() deletes matching events and keeps the rest', async () => {
+    const q = new OfflineStore();
+    await q.saveOffline([
+      { type: 'track', args: ['a'], category: 'analytics', timestamp: 1 },
+      { type: 'track', args: ['b'], category: 'essential', timestamp: 2 },
+      { type: 'track', args: ['c'], category: 'analytics', timestamp: 3 },
+    ]);
+
+    expect(await q.removeOffline(e => e.category !== 'essential')).toBe(2);
+    expect((await new LocalStorageStorage().load()).map(e => e.args?.[0])).toEqual(['b']);
+
+    expect(await q.removeOffline(() => false)).toBe(0);
+    expect(await q.removeOffline(() => true)).toBe(1);
+    expect(localStorage.getItem('trackkit_offline_events')).toBeNull();
+  });
 });

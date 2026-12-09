@@ -14,7 +14,7 @@ import type { StatefulProvider } from '../providers/stateful-wrapper';
 import { QueueService, EventQueue, type QueuedEventUnion } from '../queues';
 import { isServer } from '../util/env';
 import { ConnectionMonitor } from '../connection/monitor';
-import { OfflineStore } from '../connection/offline-store';
+import { OfflineStore, type OfflineEvent } from '../connection/offline-store';
 import { PerformanceTracker } from '../performance/tracker';
 import type { ResolvedDispatcherOptions } from '../dispatcher/types';
 import { getId } from '../util';
@@ -92,10 +92,6 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     return returnIfInitialized(this._navigation, 'NavigationService');
   }
 
-  private get offline(): OfflineStore {
-    return returnIfInitialized(this._offline, 'OfflineStore');
-  }
-
   private get policy(): PolicyGate {
     return returnIfInitialized(this._policy, 'PolicyGate');
   }
@@ -164,8 +160,8 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
 
     // drain offline on reconnect
     this.connectionMonitor?.subscribe(async (state) => {
-      if (state === 'online' && this.offline) {
-        const items = await this.offline.drainOffline();
+      if (state === 'online' && this._offline) {
+        const items = await this._offline.drainOffline();
         items.forEach(e => this.execute(e)); // re-checks policy/consent
       }
     });
@@ -404,27 +400,20 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
       return;
     }
 
-    if (this.connectionMonitor && !this.connectionMonitor.isHealthy() && this.offline) {
-      // Fire-and-forget; storage may be sync (localStorage) or async (future IndexedDB)
-      try {
-        const maybePromise = this.offline.saveOffline([
-          { type, args, url: resolvedUrl, category, timestamp: Date.now() }
-        ]);
-        // If it’s promise-like, don’t await—just catch to avoid unhandled rejections.
-        if (maybePromise && typeof (maybePromise as any).then === 'function') {
-          (maybePromise as Promise<void>).catch(() => { logger.error('offline save failed'); });
-        }
-      } catch {
-        logger.error('offline save threw synchronously');
-      }
-      return;
-    }
-
     const decision = this.policy.shouldSend(type, category, resolvedUrl);
     logger.debug("Policy gate decision:", decision);
     const providerReady = this.isProviderReady();
     const transient = !providerReady || decision.reason === 'consent-pending';
     this.diagnostics.updatePolicyDiagnostics(decision.reason, transient);
+
+    // Persist to the offline store only events the policy gate fully allows.
+    // Blocked events (DNT, denied consent, excluded domain/path) are never
+    // written to storage, and consent-pending events stay in the in-memory
+    // queue below rather than being persisted before the user has chosen.
+    if (decision.ok && this.connectionMonitor && !this.connectionMonitor.isHealthy() && this._offline) {
+      this.saveOffline({ type, args, url: resolvedUrl, category, timestamp: Date.now() });
+      return;
+    }
 
     if (decision.ok && providerReady) {
       if (type === 'pageview') {
@@ -480,8 +469,21 @@ export class AnalyticsFacade<E extends EventMap = AnyEventMap> {
     return this.consent ? this.consent.isAllowed(DEFAULT_CATEGORY) : true;
   }
 
+  private saveOffline(event: OfflineEvent) {
+    // Fire-and-forget; storage may be sync (localStorage) or async (future IndexedDB)
+    try {
+      this._offline!.saveOffline([event]).catch(() => { logger.error('offline save failed'); });
+    } catch {
+      logger.error('offline save threw synchronously');
+    }
+  }
+
   private consentDeniedFastFlush(): number {
     const essentialsAllowed = this.consent?.isAllowed('essential') ?? false;
+
+    // Events persisted for later delivery must not outlive a denial either.
+    this._offline?.removeOffline(e => !(essentialsAllowed && e.category === 'essential'))
+      .catch(() => { logger.error('offline purge failed'); });
 
     if (!essentialsAllowed) {
       // nothing is allowed; drop all fast

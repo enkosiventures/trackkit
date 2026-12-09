@@ -149,6 +149,14 @@ Usage pattern (simplified):
 
 The maximum retained history is **1000 events** by default.
 
+### What the facade persists
+
+With `dispatcher.connection: { monitor: true, offlineStorage: true }`, the facade writes an event to the offline store only when the connection is unhealthy **and** the policy gate fully allows the event:
+
+* Events blocked by Do Not Track, denied consent, or a domain or path rule are dropped, never written to storage.
+* Events waiting for consent (`pending`) stay in the in-memory queue. Nothing is persisted before the user has made a choice.
+* When consent changes to `denied`, stored analytics events are deleted. Stored essential events are kept only if `allowEssentialOnDenied` is `true`.
+
 > Drained offline events re-enter the normal queue and pass through the same consent and policy gates as any other event. If consent is denied at drain time, analytics events are dropped and essential events follow `allowEssentialOnDenied`.
 
 
@@ -255,7 +263,7 @@ The intended flow is:
 
 1. **Connection monitor** observes `online` / `offline` / `slow` state.
 2. **Queues** buffer events according to consent and queue configuration.
-3. **Offline store** optionally persists buffered events when network conditions are bad.
+3. **Offline store** optionally persists events the policy gate allows when network conditions are bad.
 4. When connectivity is healthy again:
 
    * offline events are drained,
