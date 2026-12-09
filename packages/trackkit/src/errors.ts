@@ -61,6 +61,8 @@ export type ErrorHandler = (err: AnalyticsError) => void;
 let userHandler: ErrorHandler | null = null;
 let defaultHandler: ErrorHandler;
 
+const ALWAYS_REPORTED: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['INVALID_CONFIG', 'INIT_FAILED']);
+
 // simple de-dupe to avoid spamming the console in production
 const SEEN = new Set<string>();
 
@@ -70,7 +72,17 @@ defaultHandler = function defaultErrorHandler(err: AnalyticsError) {
   if (SEEN.has(key)) return;
   SEEN.add(key);
 
-  // Always log in dev; in prod we still log but the de-dupe keeps noise down
+  // Setup mistakes are always printed, even without `debug: true`: otherwise a
+  // bad config silently falls back to the no-op provider and nothing is sent.
+  if (ALWAYS_REPORTED.has(err.code) && typeof console !== 'undefined') {
+    console.warn(
+      `[trackkit] ${err.code}: ${err.message}. ` +
+      'Analytics may not be sending. Pass onError to handle this yourself, or debug: true for details.',
+    );
+    return;
+  }
+
+  // Runtime errors (network, provider, policy) are logged only in debug mode.
   logger.error('Unhandled analytics error', err.toJSON?.() ?? err);
 };
 
