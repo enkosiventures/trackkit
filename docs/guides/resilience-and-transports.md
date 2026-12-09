@@ -108,6 +108,8 @@ export const RESILIENCE_DEFAULTS = {
 
 Detection is handled by `dispatcher/adblocker.ts` and typically cached for the session.
 
+The probe makes two requests to `www.google-analytics.com`: a `no-cors` `HEAD` request and an image request. If either fails or times out after one second, a blocker is assumed. It never injects or runs a remote script, so it works under a strict Content Security Policy. Note that the probe contacts Google even if your provider is Umami or Plausible; leave `detectBlockers` off if that is unacceptable for your privacy policy.
+
 ## Transports & fallback strategy
 
 Transport resolution (in resolve.ts) determines which low-level mechanism (`fetch` vs `beacon`) or endpoint (direct vs proxy) to use.

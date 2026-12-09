@@ -1,10 +1,16 @@
 import type { FallbackStrategy } from "./types";
 
-export type BlockerDetection = { blocked: boolean; method?: 'fetch'|'script'|'dns'|'unknown'; confidence: number; fallback?: FallbackStrategy; };
+export type BlockerDetection = { blocked: boolean; method?: 'fetch'|'dns'|'unknown'; confidence: number; fallback?: FallbackStrategy; };
 
+/**
+ * Probe whether requests to a well-known analytics host are blocked.
+ *
+ * Uses a `no-cors` HEAD request and an image request only. It never injects
+ * or executes remote scripts.
+ */
 export async function detectBlockers(): Promise<BlockerDetection> {
   const results: BlockerDetection[] = await Promise.all([
-    checkScript(), checkFetch(), checkDNS()
+    checkFetch(), checkDNS()
   ]);
   const blocked = results.some(r => r.blocked);
   const confidence = Math.max(...results.map(r => r.confidence));
@@ -24,31 +30,6 @@ function checkFetch(): Promise<BlockerDetection> {
     fetch('https://www.google-analytics.com/g/debug', { method: 'HEAD', mode: 'no-cors', signal: ctrl.signal })
       .then(() => { clearTimeout(t); resolve({ blocked: false, confidence: 0.8 }); })
       .catch(() => { clearTimeout(t); resolve({ blocked: true, method: 'fetch', confidence: 0.7 }); });
-  });
-}
-
-function safeRemove(node: any) {
-  try {
-    if (node && typeof node.remove === 'function') {
-      node.remove();
-    } else if (node?.parentNode && typeof node.parentNode.removeChild === 'function') {
-      node.parentNode.removeChild(node);
-    }
-  } catch {
-    // swallow – removal is best-effort in detection code
-  }
-}
-
-function checkScript(): Promise<BlockerDetection> {
-  if (typeof document === 'undefined') return Promise.resolve({ blocked: false, confidence: 0 });
-  return new Promise(resolve => {
-    const s = document.createElement('script');
-    const t = setTimeout(() => { safeRemove(s); resolve({ blocked: true, method: 'script', confidence: 0.8 }); }, 1000);
-    s.src = 'https://www.google-analytics.com/analytics.js';
-    s.async = true;
-    s.onload = () => { clearTimeout(t); safeRemove(s); resolve({ blocked: false, confidence: 0.9 }); };
-    s.onerror = () => { clearTimeout(t); safeRemove(s); resolve({ blocked: true, method: 'script', confidence: 0.9 }); };
-    document.head.appendChild(s);
   });
 }
 

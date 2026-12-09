@@ -110,29 +110,19 @@ describe('adblocker.detectBlockers', () => {
     });
   });
 
-  it('script mode: when document exists and script errors, method=script', async () => {
-    // Minimal fake document/head to trigger script.onerror quickly
-    const fakeScript: any = {};
-    (globalThis as any).document = {
-      createElement: () => fakeScript,
-      head: {
-        appendChild: () => {
-          // simulate async error after append
-          setTimeout(() => fakeScript.onerror && fakeScript.onerror(), 0);
-        },
-      },
-    };
+  it('never injects a script element', async () => {
+    const createElement = vi.fn(() => ({}));
+    const appendChild = vi.fn();
+    (globalThis as any).document = { createElement, head: { appendChild }, body: { appendChild } };
     installImageLoadsOK();
     (globalThis as any).fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
 
-    // Start detection, then drive the 0ms timer and microtasks
     const p = detectBlockers();
-    vi.advanceTimersByTime(0);
-    await vi.runOnlyPendingTimersAsync(); // ensures any chained timers/microtasks run
+    await vi.runOnlyPendingTimersAsync();
     const res = await p;
 
-    expect(res.blocked).toBe(true);
-    expect(res.method).toBe('script');
-    expect(res.fallback).toBe('proxy');
+    expect(createElement).not.toHaveBeenCalledWith('script');
+    expect(appendChild).not.toHaveBeenCalled();
+    expect(res.blocked).toBe(false);
   });
 });
